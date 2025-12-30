@@ -8,27 +8,69 @@
 import Combine
 
 
-/// Protocol cơ bản cho ViewModel theo mô hình MVVM kết hợp với Combine.
-/// Dựa theo ReactorKit (https://github.com/ReactorKit/ReactorKit) nhưng giảm lược + bổ sung
-/// cho phù hợp với dự án
+/// Protocol cơ bản cho ViewModel theo mô hình **MVVM + Combine**
 ///
-/// Sử dụng: conform VM theo protocol này và gọi `.setupFlow(disposeBag:)` ở hàm `init`.
+/// Ý tưởng được tham khảo từ ReactorKit (RxSwift) nhưng được **điều chỉnh lại cho Combine**:
+/// - Sử dụng `PassthroughSubject` để phát `Action` và `Mutation`
+/// - Sử dụng `sink` để subscribe
+/// - Quản lý vòng đời bằng `Set<AnyCancellable>`
 ///
-/// Các thành phần chính:
-///  - `state`: State hiện tại của View (dùng để hiển thị UI)
-///  - `action`: Các hành động thực hiện của view được trigger qua biến này (vd: click, pull to refresh, drag, ...)
-///  - `mutation`: Các Mutation (biến đổi) của view (được lắng nghe trong hàm `func mutate(action: Action, with state: State)`
+/// ## Cách sử dụng
+/// - ViewModel conform protocol này
+/// - Khởi tạo `state`, `action`, `mutation`
+/// - Gọi `setupFlow()` trong `init`
 ///
-/// Luồng dữ liệu MVVM
-///  1. View -> ViewModel -> Model
-///     - `action`-> bind/subscribe -> `mutate(action: Action, with state: State)` -> `mutation`
+/// ## Các thành phần chính
+/// - `state`
+///   Trạng thái hiện tại của View, dùng để render UI.
+///   Thường là `struct` và được update **duy nhất** thông qua `reduce`.
 ///
-///  2. Model -> ViewModel -> View
-///     - `mutation` -> accept -> `reduce(previousState: State, mutation: Mutation) -> State?` -> `state`
+/// - `action`
+///   Các hành động từ View gửi lên ViewModel
+///   (ví dụ: tap, pull-to-refresh, load more, onAppear…).
 ///
-///  3. View Controller sẽ lắng nghe state thông qua hàm subscribe để thay đổi UI
+/// - `mutation`
+///   Các thay đổi trung gian (state change intent),
+///   được phát ra từ `mutate(action:with:)`.
 ///
-///  4. Nếu có `navigation` mà không biển đổi dữ liệu, `navigation` sẽ được thay đổi ngay trong hàm `mutate(action: Action, with state: State)` mà không trigger `mutation`
+/// ## Luồng dữ liệu (One-way data flow)
+///
+/// ### 1. View → ViewModel
+/// ```
+/// View
+///   └─ action.send(Action)
+///          ↓
+///     mutate(action:with:)
+///          ↓
+///     mutation.send(Mutation)
+/// ```
+///
+/// ### 2. ViewModel → View
+/// ```
+/// mutation
+///   └─ sink
+///        ↓
+///     reduce(previousState:mutation:)
+///        ↓
+///     state (update)
+///        ↓
+///     View render UI
+/// ```
+///
+/// ## Nguyên tắc
+/// - `mutate`
+///   - Xử lý logic nghiệp vụ, side-effects (API, navigation, analytics…)
+///   - Không cập nhật trực tiếp `state`
+///
+/// - `reduce`
+///   - Thuần (pure function)
+///   - Không side-effect
+///   - Chỉ chuyển `State cũ → State mới`
+///
+/// ## Navigation
+/// - Nếu chỉ điều hướng mà **không làm thay đổi State**
+///   → xử lý trực tiếp trong `mutate`
+///   → **không cần phát `mutation`**
 ///
 public
 protocol BaseCombineMVVMViewModel: ObservableObject {
